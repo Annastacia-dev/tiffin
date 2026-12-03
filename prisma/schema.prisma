@@ -98,6 +98,20 @@ model PantryItem {
   @@map("pantry_items")
 }
 
+// Someone's own AI key, used instead of the server's. Encrypted: see lib/user-keys.ts
+model ApiKey {
+  userId    String   @map("user_id")
+  // "anthropic" or "openai"
+  provider  String
+  secret    String
+  // Last 4 characters, so the settings page can say which key it is
+  hint      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@id([userId, provider])
+  @@map("api_keys")
+}
+
 // One row per device that turned reminders on
 model PushSubscription {
   endpoint  String   @id

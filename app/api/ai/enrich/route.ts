@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { parseJson } from "@/lib/ai";
+import { aiFailed, anthropicFor, noAiKey, parseJson } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { cleanCalories, cleanPrep } from "@/lib/types";
@@ -13,7 +12,8 @@ const BATCH = 6;
 export async function POST() {
   const uid = await requireUser();
   if (uid instanceof NextResponse) return uid;
-  if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: "ANTHROPIC_API_KEY is not set" }, { status: 500 });
+  const ai = await anthropicFor(uid);
+  if (!ai) return noAiKey();
 
   const sb = supabase();
   const { data: rows, error } = await sb
@@ -26,7 +26,7 @@ export async function POST() {
   if (!rows?.length) return NextResponse.json({ updated: [] });
 
   try {
-    const msg = await new Anthropic().messages.create({
+    const msg = await ai.client.messages.create({
       model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5",
       max_tokens: 2000,
       messages: [
@@ -57,7 +57,6 @@ ${JSON.stringify(rows)}`,
     }
     return NextResponse.json({ updated });
   } catch (e: any) {
-    const status = e?.status === 429 ? 429 : 502;
-    return NextResponse.json({ error: e?.message || "AI request failed", code: status === 429 ? "rate_limited" : "ai_error" }, { status });
+    return aiFailed(e, ai.own);
   }
 }

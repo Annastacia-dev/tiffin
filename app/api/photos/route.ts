@@ -1,9 +1,10 @@
 import { after, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
-import { aiPhotosConfigured, ImageError, makeImage } from "@/lib/openai-images";
+import { ImageError, makeImage } from "@/lib/openai-images";
 import { clearAiPhotos, findAiPhoto, isAiPhotoId, storeAiPhoto } from "@/lib/photo-store";
 import { supabase } from "@/lib/supabase";
 import { rowToRecipe, type RecipePhoto } from "@/lib/types";
+import { keyFor } from "@/lib/user-keys";
 import { getPhoto, photosConfigured, reportUsed, searchPhotos, UnsplashError, validPhotoId } from "@/lib/unsplash";
 
 export const maxDuration = 60;
@@ -20,14 +21,15 @@ function failed(e: unknown) {
   return NextResponse.json({ error: "Couldn't reach Unsplash. Try again." }, { status: 502 });
 }
 
-function imageFailed(e: unknown) {
+function imageFailed(e: unknown, own: boolean) {
   console.error("AI photo", e);
   const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
   if (e instanceof ImageError) {
-    if (e.code === "insufficient_quota" || e.code === "billing_hard_limit_reached") return fail("Your OpenAI account is out of credit. Add some, then try again.", 402);
+    const whose = own ? "Your OpenAI" : "The app's OpenAI";
+    if (e.code === "insufficient_quota" || e.code === "billing_hard_limit_reached") return fail(`${whose} account is out of credit. Add some, then try again.`, 402);
     if (e.status === 429) return fail("Too many AI images. Try again in a minute.", 429);
-    if (e.status === 401) return fail("OpenAI didn't accept the API key. Check OPENAI_API_KEY.", 502);
-    if (e.status === 403) return fail("Your OpenAI account can't use this image model. You may need to verify your organization with OpenAI.", 502);
+    if (e.status === 401) return fail(`${whose} key was refused.${own ? " Check it in Settings." : ""}`, 502);
+    if (e.status === 403) return fail(`${whose} account can't use this image model. It may need its organization verified with OpenAI.`, 502);
     if (e.code === "moderation_blocked") return fail("OpenAI wouldn't make that image. Try describing the dish differently.", 400);
   }
   if (e instanceof Error && e.name === "TimeoutError") return fail("That image took too long. Try again.", 504);
@@ -52,7 +54,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const uid = await requireUser();
   if (uid instanceof NextResponse) return uid;
-  if (!aiPhotosConfigured()) return NextResponse.json({ error: "AI images aren't set up yet. Add OPENAI_API_KEY to the server settings." }, { status: 503 });
+  const openai = await keyFor(uid, "openai");
+  if (!openai) return NextResponse.json({ error: "AI images are off until you add your OpenAI key in Settings." }, { status: 503 });
   const b = await req.json().catch(() => ({}));
   const recipeId = String(b.recipeId || "");
   const detail = String(b.detail || "").trim().slice(0, 200);
@@ -63,9 +66,9 @@ export async function POST(req: Request) {
 
   let photo: RecipePhoto;
   try {
-    photo = await storeAiPhoto(uid, recipeId, await makeImage(rowToRecipe(found.data), detail));
+    photo = await storeAiPhoto(uid, recipeId, await makeImage(rowToRecipe(found.data), detail, openai.key));
   } catch (e) {
-    return imageFailed(e);
+    return imageFailed(e, openai.own);
   }
   const { data, error } = await supabase().from("recipes").update({ photo }).eq("user_id", uid).eq("id", recipeId).select("id");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

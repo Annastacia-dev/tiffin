@@ -52,7 +52,7 @@ const TABS=[
 ];
 
 /* ---------- state ---------- */
-const S={recipes:{},days:{},settings:null,checks:{},profile:null,pushKey:null,prices:{},photos:{},pantry:null};
+const S={recipes:{},days:{},settings:null,checks:{},profile:null,pushKey:null,prices:{},photos:{},pantry:null,keys:null};
 let today=new Date(); today.setHours(0,0,0,0);
 const ui={tab:"plan",mode:"week",anchor:mondayOf(today),day:ymd(today),meal:0,shopRange:"week",shopFrom:null,shopTo:null,hideDone:false,recFilter:"All",recSearch:"",openRecipe:null,aiHint:"",delArm:null,
   loaded:false,loadFailed:false,dirty:false,profileDirty:false,settingsDraft:null,aiOpen:null,newDesc:"",newType:"Lunch",addDate:null,push:"checking",slotMove:null,secOpen:{},slotMoreOpen:false,justChecked:null,pantryOpen:false,pantryText:"",pantryMeal:null,pantryOnly:false,ideas:null,setSearch:""};
@@ -192,7 +192,7 @@ async function loadState(){
     if(r.status===401){location.href="/signin";return}
     if(!r.ok)throw new Error("HTTP "+r.status);
     const j=await r.json();
-    S.recipes=j.recipes||{};S.days=j.days||{};S.settings=j.settings||null;S.checks=j.checks||{};S.profile=j.profile||S.profile;S.pushKey=j.push?.publicKey||null;S.prices=j.prices||{};S.photos=j.photos||{};S.pantry=j.pantry||null;
+    S.recipes=j.recipes||{};S.days=j.days||{};S.settings=j.settings||null;S.checks=j.checks||{};S.profile=j.profile||S.profile;S.pushKey=j.push?.publicKey||null;S.prices=j.prices||{};S.photos=j.photos||{};S.pantry=j.pantry||null;S.keys=j.keys||null;
     ui.offline=!!r.headers.get("x-tiffin-offline");
     const first=!ui.loaded;
     ui.loaded=true;ui.loadFailed=false;
@@ -801,7 +801,7 @@ function renderSettings(){
     <label for="s-lp">Portions per lunch or dinner recipe</label><input type="number" id="s-lp" min="1" max="8" value="${esc(st.lunchPortions)}" style="width:100px">
     <label data-find="kcal energy">Calories</label><div class="help">AI estimates per portion. They're a guide, not a measurement.</div>
     <div class="switches"><label><input type="checkbox" id="s-cal" ${st.showCalories?"checked":""}>Show calories for each meal</label></div>
-    <label data-find="picture image unsplash openai ai">Photos</label><div class="help">Adds a button to each recipe for a photo. Choose a free one of a similar dish from Unsplash, or have OpenAI make one of your recipe, which uses your OpenAI credit. Nothing is added until you choose.${S.photos.unsplash?"":" For Unsplash, add UNSPLASH_ACCESS_KEY to the server settings first."}${S.photos.ai?"":" For AI images, add OPENAI_API_KEY to the server settings first."}</div>
+    <label data-find="picture image unsplash openai ai">Photos</label><div class="help">Adds a button to each recipe for a photo. Choose a free one of a similar dish from Unsplash, or have OpenAI make one of your recipe, which uses your OpenAI credit. Nothing is added until you choose.${S.photos.unsplash?"":" For Unsplash, add UNSPLASH_ACCESS_KEY to the server settings first."}${S.photos.ai?"":" For AI images, add your OpenAI key under Your AI keys below."}</div>
     <div class="switches"><label><input type="checkbox" id="s-photos" ${st.showPhotos?"checked":""}>Show recipe photos</label></div>
     <label data-find="kcal limit maximum daily" for="s-maxcal">Most calories per day</label><div class="help">AI splits this across the meals you plan and keeps each new recipe within its share, leaving room for a leftover portion when only one of lunch or dinner is planned. Your plan warns you when a day goes over. Leave blank for no limit.</div>
     <input type="number" id="s-maxcal" min="500" max="10000" step="50" inputmode="numeric" value="${esc(st.maxCalories??"")}" style="width:120px">
@@ -843,6 +843,7 @@ function renderSettings(){
   <div class="savebar ${ui.dirty?"dirty":""}" id="savebar"><span class="muted" id="dirtynote" role="status">${ui.dirty?"Unsaved changes":""}</span><button class="btn" data-act="save-settings">Save settings</button></div>
   </form>
   ${installStatus()?`<section class="card form setinstall"><h3>Install Tiffin</h3>${installStatus()==="ios"?'<p class="muted">Tap Share in Safari, then Add to Home Screen.</p>':'<p class="muted">Open it from your home screen, like any other app.</p><button type="button" class="btn ghost" data-act="install">Install app</button>'}</section>`:""}
+  ${keysHTML()}
   <h2 id="profile" style="margin-top:28px">Profile</h2>
   <form class="card form" id="profileform" novalidate>
     <label for="p-name">Name</label><input type="text" id="p-name" autocomplete="name" value="${esc(S.profile?.name||"")}">
@@ -861,7 +862,7 @@ function filterSettings(){
   const matches=text=>words.every(w=>text.toLowerCase().includes(w));
   const textOf=el=>el.tagName==="TEXTAREA"?"":" "+(el.dataset.find||"")+" "+el.textContent;
   let shown=0;
-  main.querySelectorAll(".setsec,#profileform,.setinstall").forEach(sec=>{
+  main.querySelectorAll(".setsec,#profileform,.setinstall,.setkeys").forEach(sec=>{
     const profile=sec.id==="profileform",title=profile?"Profile":sec.querySelector("h3").textContent;
     // Each setting is a label and everything up to the next one. What comes before the first belongs to them all.
     const groups=[];let intro="";
@@ -883,6 +884,30 @@ function filterSettings(){
   });
   document.getElementById("setnone").hidden=!words.length||shown>0;
   document.getElementById("setcount").textContent=words.length?(shown?shown+" setting"+(shown===1?"":"s")+" found":"No settings match"):"";
+}
+// Each person can use their own AI keys. The server only ever sends back the last 4 characters.
+const KEY_INFO={anthropic:{name:"Anthropic",use:"recipes, calories and prices",where:"console.anthropic.com",eg:"sk-ant-…"},openai:{name:"OpenAI",use:"AI photos",where:"platform.openai.com",eg:"sk-…"}};
+function keysHTML(){
+  if(!S.keys)return"";
+  return `<section class="card form setkeys"><h3>Your AI keys</h3>
+    <p class="muted">Use your own accounts for AI. Keys are stored encrypted and never shown again, and you're billed by the provider for what you use.</p>
+    ${Object.entries(KEY_INFO).map(([p,k])=>{const s=S.keys[p]||{};
+      return `<label data-find="api key ${p} ${k.use}" for="k-${p}">${k.name}, for ${k.use}</label>
+      <div class="help">${s.own?`Tiffin uses your key ending in ${esc(s.own)}.`:s.server?`Tiffin uses the app's key. Add yours to use your own account.`:`Off until you add a key from ${k.where}.`}</div>
+      ${s.own?`<div class="row"><button type="button" class="btn ghost" data-act="key-rm" data-provider="${p}">Remove my key</button></div>`
+        :`<div class="row keyrow"><input type="password" id="k-${p}" autocomplete="off" spellcheck="false" placeholder="${k.eg}" aria-label="${k.name} API key"><button type="button" class="btn" data-act="key-save" data-provider="${p}">Save key</button></div>`}`}).join("")}
+  </section>`;
+}
+async function keyChange(btn,save){
+  const p=btn.dataset.provider,input=document.getElementById("k-"+p),key=input?input.value.trim():"";
+  if(save&&!key){toast("Paste your key first");input&&input.focus();return}
+  btn.disabled=true;if(save)btn.textContent="Checking…";
+  try{
+    const j=await photoApi("/api/keys",{method:save?"PUT":"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify(save?{provider:p,key}:{provider:p})});
+    S.keys=j.keys;S.photos.ai=!!(j.keys.openai.own||j.keys.openai.server);
+    if(input)input.value="";
+    render();toast(save?KEY_INFO[p].name+" key saved":"Key removed");
+  }catch(e){toast(photoError(e));if(btn.isConnected){btn.disabled=false;btn.textContent=save?"Save key":"Remove my key"}}
 }
 function enrichHTML(){
   const n=Object.values(S.recipes).filter(r=>r.calories==null||r.prep==null).length;
@@ -962,6 +987,7 @@ function aiError(e){
   if(e&&e.name==="AbortError")return;
   const c=e&&e.code;
   if(c==="rate_limited")toast("Too many AI requests – try again in a minute");
+  else if(c==="no_key"||c==="bad_key"||c==="no_credit")toast(e.message);
   else toast("AI request failed"+(c?" ("+c+")":""));
   console.error(e);
 }
@@ -1236,6 +1262,8 @@ main.addEventListener("click",e=>{
     case "idea-save": saveIdea(ds.id);break;
     case "idea-clear": ui.ideas=null;render();break;
     case "set-clear":{const s=document.getElementById("setsearch");s.value=ui.setSearch="";filterSettings();s.focus();break}
+    case "key-save": keyChange(t,true);break;
+    case "key-rm": keyChange(t,false);break;
     case "signout": signOutHere();break;
     case "enrich": enrichRecipes();break;
     case "price-retry": ui.priceError=false;priceTried.clear();render();break;

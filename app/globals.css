@@ -516,6 +516,7 @@ main.pop{animation:pop-back .36s var(--ease)}
 .idea details summary{display:list-item;font-size:14px}
 .idea details[open]{margin-bottom:12px}
 .idea .row{margin-top:8px}
+.keyrow input{flex:1;min-width:0}
 .setsearch{width:100%;margin:0 0 12px}
 .nomatch{display:none!important}
 .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
