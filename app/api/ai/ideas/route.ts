@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { askJson } from "@/lib/ai";
+import { aiFailed, anthropicFor, askJson, noAiKey } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { DEFAULT_SETTINGS, MEAL_TYPES, Settings } from "@/lib/types";
@@ -13,7 +13,8 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   const uid = await requireUser();
   if (uid instanceof NextResponse) return uid;
-  if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: "ANTHROPIC_API_KEY is not set" }, { status: 500 });
+  const ai = await anthropicFor(uid);
+  if (!ai) return noAiKey();
 
   const b = await req.json().catch(() => ({}));
   const wanted = MEAL_TYPES.map((m) => [m, Math.max(0, Math.min(7, Math.floor(Number(b.meals?.[m]) || 0)))] as const).filter(([, n]) => n);
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
   const st: Settings = { ...DEFAULT_SETTINGS, ...(data?.data || {}) };
 
   try {
-    const parsed = await askJson(
+    const parsed = await askJson(ai.client, 
       `Plan dishes for someone's week. Name this many for each meal: ${wanted.map(([m, n]) => `${m} ${n}`).join(", ")}. Make them all clearly different from each other.
 Person: ${st.notes}
 Diet and goals: ${st.diet}
@@ -44,7 +45,6 @@ Return ONLY JSON in exactly this shape, on one line, no prose, no code fences. E
     );
     return NextResponse.json({ ideas });
   } catch (e: any) {
-    const status = e?.status === 429 ? 429 : 502;
-    return NextResponse.json({ error: e?.message || "AI request failed", code: status === 429 ? "rate_limited" : "ai_error" }, { status });
+    return aiFailed(e, ai.own);
   }
 }

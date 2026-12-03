@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { askJson } from "@/lib/ai";
+import { aiFailed, anthropicFor, askJson, noAiKey } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { getPantry } from "@/lib/pantry";
 import { supabase } from "@/lib/supabase";
@@ -45,7 +45,8 @@ Ingredient rules: "item" is the plain shopping name in lower case (e.g. "chicken
 export async function POST(req: Request) {
   const uid = await requireUser();
   if (uid instanceof NextResponse) return uid;
-  if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: "ANTHROPIC_API_KEY is not set" }, { status: 500 });
+  const ai = await anthropicFor(uid);
+  if (!ai) return noAiKey();
 
   const b = await req.json().catch(() => ({}));
   const meal = (MEAL_TYPES as readonly string[]).includes(b.meal) ? b.meal : "Lunch";
@@ -65,12 +66,11 @@ export async function POST(req: Request) {
   const st: Settings = { ...DEFAULT_SETTINGS, ...(data?.data || {}) };
 
   try {
-    const parsed = await askJson(buildPrompt(st, meal, n, hint, avoid, paste, pantry, idea), 8000);
+    const parsed = await askJson(ai.client, buildPrompt(st, meal, n, hint, avoid, paste, pantry, idea), 8000);
     const arr = Array.isArray(parsed?.recipes) ? parsed.recipes : [];
     const recipes = arr.map((x: any) => cleanRecipe({ ...x, id: undefined, source: "ai" }, meal)).filter(Boolean);
     return NextResponse.json({ recipes });
   } catch (e: any) {
-    const status = e?.status === 429 ? 429 : 502;
-    return NextResponse.json({ error: e?.message || "AI request failed", code: status === 429 ? "rate_limited" : "ai_error" }, { status });
+    return aiFailed(e, ai.own);
   }
 }

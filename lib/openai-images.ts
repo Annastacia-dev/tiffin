@@ -9,10 +9,6 @@ export class ImageError extends Error {
   }
 }
 
-export function aiPhotosConfigured() {
-  return !!process.env.OPENAI_API_KEY;
-}
-
 function imagePrompt(r: Recipe, detail: string) {
   const items = r.ingredients.map((i) => [i.item, i.note].filter(Boolean).join(", ")).join("; ");
   return `A realistic, appetising food photograph of one home-cooked serving of "${r.title}"${r.cuisine ? ` (${r.cuisine})` : ""}.
@@ -23,10 +19,10 @@ Show the finished dish in natural daylight on simple tableware, centred and fill
 }
 
 /** Returns a landscape WebP image of the dish. */
-export async function makeImage(r: Recipe, detail: string): Promise<Buffer> {
+export async function makeImage(r: Recipe, detail: string, apiKey: string): Promise<Buffer> {
   const res = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: process.env.OPENAI_IMAGE_MODEL || "gpt-image-2",
       // Low is the quickest and cheapest. Higher ones can take longer than the server is allowed to run.
